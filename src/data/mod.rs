@@ -1,0 +1,14 @@
+pub mod persistence;
+pub mod settings;
+pub mod dtos;
+pub mod assets;
+pub mod registry;
+pub mod configs;
+pub mod id_mapping;
+pub mod legends;
+pub mod mods;
+pub mod dynamic_properties;
+pub mod templates;
+pub mod definitions;
+pub mod database;
+pub mod scripting_api;
