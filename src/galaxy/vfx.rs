@@ -50,8 +50,6 @@ pub fn draw_orbits_system(
             // 假设 UniversePosition.local 等同于 Transform.translation (在当前扇区内)
             let sector_diff = (parent_pos.sector - cam_pos.sector).as_vec3() * SECTOR_SIZE;
 
-            // ❌ 之前错误的写法: parent_pos.local + sector_diff - cam_pos.local
-            // ✅ 正确写法: 只要算出它在当前扇区的绝对位置即可
             // Gizmos 会基于相机的 Transform (View Matrix) 自动处理相对位置
             let center_render_pos = parent_pos.local + sector_diff;
 

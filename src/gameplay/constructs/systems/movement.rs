@@ -10,8 +10,9 @@ use leafwing_input_manager::prelude::*;
 // 系统：处理输入并施加力 (Acceleration)
 pub fn movement_input_system(
     time: Res<Time>,
-    // [Bevy 0.18] 使用 Option<Single<...>> 获取主窗口的光标选项
-    cursor_options: Option<Single<&CursorOptions, With<PrimaryWindow>>>,
+    // [Bevy 0.18] CursorOptions 是独立组件。使用 Single 获取并确保是可变的 (mut)
+    // Option 用于防止没有窗口时崩溃
+    mut cursor_query: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
     mut query: Query<(
         &mut Velocity,
         &Transform,
@@ -21,39 +22,79 @@ pub fn movement_input_system(
 ) {
     let dt = time.delta_secs();
 
-    // [Bevy 0.18] 安全检测光标锁定状态
-    let is_cursor_locked = if let Some(options) = cursor_options {
-        options.grab_mode != CursorGrabMode::None
-    } else {
-        false
-    };
+    // 1. 处理光标锁定逻辑 (Global/Window logic)
+    // 我们只需要从第一个玩家那里获取输入来切换全局光标状态
+    let mut is_cursor_locked = false;
 
+    if let Some(mut cursor_opt) = cursor_query.as_deref_mut() {
+        // 从任意一个玩家实体获取输入状态 (通常单人游戏只有一个)
+        if let Some((_, _, _, action_state)) = query.iter().next() {
+            if action_state.just_pressed(&PlayerAction::ToggleCursor) {
+                // 切换状态
+                let new_mode = match cursor_opt.grab_mode {
+                    CursorGrabMode::None => CursorGrabMode::Locked,
+                    _ => CursorGrabMode::None,
+                };
+                cursor_opt.grab_mode = new_mode;
+                cursor_opt.visible = new_mode == CursorGrabMode::None;
+            }
+        }
+        is_cursor_locked = cursor_opt.grab_mode == CursorGrabMode::Locked;
+    }
+
+    // 2. 遍历所有飞船处理物理移动
     for (mut velocity, transform, engine, action_state) in query.iter_mut() {
-        // --- 1. 移动 (WASD) ---
-        // [关键修复] axis_pair 直接返回 Vec2，不需要 unwrap
-        let input_vec = action_state.axis_pair(&PlayerAction::Move);
-
-        // --- 2. 转向 (鼠标) ---
+        // --- 旋转控制 (Pitch, Yaw, Roll) ---
         if is_cursor_locked {
-            // [关键修复] 同上，直接获取 Vec2
+            // 获取鼠标增量 (Look)
+            // 注意：axis_pair 返回的类型取决于版本，如果是 DualAxisData 可用 .xy()
             let mouse_delta = action_state.axis_pair(&PlayerAction::Look);
+            let roll_input = action_state.value(&PlayerAction::Roll); // 假设 Roll 是 float (-1.0 to 1.0)
 
-            if mouse_delta != Vec2::ZERO {
-                // 注意：这里假设 mouse_delta.x 是水平移动，控制 Yaw
-                velocity.angular = -mouse_delta.x * 0.1 * engine.turn_speed;
+            if mouse_delta != Vec2::ZERO || roll_input != 0.0 {
+                // 定义旋转灵敏度
+                let pitch_speed = 0.5 * engine.turn_speed; // 鼠标 Y -> 俯仰 (绕本地 X 轴)
+                let yaw_speed = 0.5 * engine.turn_speed; // 鼠标 X -> 偏航 (绕本地 Y 轴)
+                let roll_speed = 2.0 * engine.turn_speed; // 键盘 Q/E -> 滚转 (绕本地 Z 轴)
+
+                // [关键物理计算]
+                // 在 Avian 3D 中，velocity.angular 是世界坐标系的 Vec3。
+                // 我们需要将 "绕飞船自身的轴旋转" 转换为 "世界坐标系的角速度"。
+
+                // 1. 俯仰 (Pitch): 绕飞船的右向量 (Local X) 旋转 (注意鼠标Y通常反转)
+                let pitch_torque = transform.right() * (-mouse_delta.y * pitch_speed);
+
+                // 2. 偏航 (Yaw): 绕飞船的上向量 (Local Y) 旋转 (或 transform.down() 取决于习惯)
+                let yaw_torque = transform.up() * (-mouse_delta.x * yaw_speed);
+
+                // 3. 滚转 (Roll): 绕飞船的前向量 (Local Z) 旋转
+                let roll_torque = transform.back() * (roll_input * roll_speed); // Bevy中 Forward是-Z, Back是+Z
+
+                // 合并应用到角速度
+                // 注意：这里是直接设置角速度(响应灵敏)还是施加扭矩(有惯性)，这里模拟直接设置以获得更好的响应
+                velocity.angular = pitch_torque + yaw_torque + roll_torque;
             } else {
-                velocity.angular = 0.0;
+                // 如果没有输入，应用阻尼停止旋转
+                velocity.angular = velocity.angular.lerp(Vec3::ZERO, dt * 10.0);
             }
         }
 
-        // --- 3. 推力 ---
-        if input_vec.y != 0.0 {
-            // [Bevy 0.18] transform.forward() 返回 Dir3
-            // 使用 * 解引用将其转换为 Vec3
-            let forward = *transform.forward();
+        // --- 移动推力 (Thrust) ---
+        let input_vec = action_state.axis_pair(&PlayerAction::Move); // WASD
 
-            // 物理公式：a = F/m
-            let acceleration = forward * (input_vec.y * engine.thrust * dt);
+        if input_vec != Vec2::ZERO {
+            // [Bevy 0.18] Dir3 转换
+            let forward = transform.forward().as_vec3(); // -Z
+            let right = transform.right().as_vec3(); // +X
+
+            // 组合推力方向：
+            // input_vec.y (W/S) -> 沿 Forward 移动
+            // input_vec.x (A/D) -> 沿 Right 移动 (侧移 Strafe)
+            let thrust_dir = (forward * input_vec.y + right * input_vec.x).normalize_or_zero();
+
+            // 物理公式：F = m * a -> v += a * dt
+            // 这里我们直接修改线性速度模拟推力
+            let acceleration = thrust_dir * engine.thrust * dt;
             velocity.linear += acceleration;
         }
     }
@@ -68,9 +109,6 @@ pub fn physics_integration_system(
 
     for (mut pos, mut velocity, mut transform) in query.iter_mut() {
         // 1. 更新旋转 (Transform 直接处理旋转)
-        if velocity.angular != 0.0 {
-            transform.rotate_y(velocity.angular * dt);
-        }
 
         // 2. 更新位置 (积分)
         pos.local += velocity.linear * dt;

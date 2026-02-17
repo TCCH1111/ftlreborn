@@ -132,23 +132,26 @@ fn setup_hardcore_space(
         .id(); // [关键] 获取 Entity ID
 
     // 相机
+    // [唯一相机]：既负责渲染星星，也作为画轨道的参考系
     commands.spawn((
         Camera3d::default(),
+        // 投影设置：远裁剪面设为 1万亿，保证能看到极远处的恒星
         Projection::Perspective(PerspectiveProjection {
-            far: 1e12, // 视距 1万亿
+            far: 1e12,
             ..default()
         }),
-        Transform::from_xyz(0.0, 5.0, 15.0).looking_at(Vec3::ZERO, Vec3::Y),
-        // 相机必须有 UniversePosition 才能看到 VFX
-        UniversePosition::new(IVec3::ZERO, Vec3::new(0.0, 10.0, 2015.0)),
+        // 初始位置：位于飞船后上方
+        Transform::from_xyz(0.0, 10.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
+        // [关键] 必须初始化 UniversePosition，否则第一帧会闪烁或无法对齐
+        // 假设飞船在 (0,0,2000)，相机就在 (0,0,2030)
+        UniversePosition::new(IVec3::ZERO, Vec3::new(0.0, 10.0, 2030.0)),
         bevy::render::view::Hdr,
-        // 添加 Bloom 组件来启用辉光
         Bloom::NATURAL,
-        // [修复] 这里传入 ship_entity，而不是 ship_mat
+        // [跟随逻辑]：让相机平时跟着飞船走
         crate::interaction::camera::flight::CameraFollow {
             target: ship_entity,
-            offset: Vec3::new(0.0, 8.0, 20.0), // 第三人称视角
-            look_at: Vec3::new(0.0, 0.0, -20.0),
+            offset: Vec3::new(0.0, 15.0, 40.0), //稍微拉远一点以便看到更多环境
+            look_at: Vec3::new(0.0, 0.0, -20.0), // 看向飞船前方
             smoothness: 0.1,
         },
     ));
@@ -194,28 +197,6 @@ fn setup_hardcore_space(
         Color::srgb(0.8, 0.2, 0.2),
         "Mars-like",
     );
-    // --- 4. 调整相机位置以便观察 ---
-    // 目前飞船在 Z=2000，相机在 Z=2015。
-    // 恒星在 Z=0。
-    // 相机看向 -Z 方向，恒星在飞船前方 2000 单位处。
-    //
-    // 如果你想一眼看到全部，建议暂时把相机拉高、拉远进行调试：
-    commands.spawn((
-        Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            far: 1e12,
-            ..default()
-        }),
-        // [调试建议]：把相机放在飞船上方更高的地方，俯视整个星系
-        // 例如：位置 (0, 4000, 4000)，看向 (0,0,0)
-        Transform::from_xyz(0.0, 4000.0, 4000.0).looking_at(Vec3::ZERO, Vec3::Y),
-        UniversePosition::new(IVec3::ZERO, Vec3::new(0.0, 4000.0, 4000.0)),
-        bevy::render::view::Hdr, // [Bevy 0.18] 正确
-        Bloom::NATURAL,
-        // [注意]：调试时可以先注释掉 CameraFollow，防止它强制把相机拉回飞船屁股后面
-        // 确认星球生成没问题了，再把 Follow 加回来
-        // crate::interaction::camera::flight::CameraFollow { ... },
-    ));
 
     // --- 5. 环境光 ---
     // [Bevy 0.18] GlobalAmbientLight 是 Resource，用法正确 [1]

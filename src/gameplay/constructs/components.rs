@@ -119,9 +119,9 @@ pub struct Ship;
 #[derive(Component, Default, Reflect, Debug)]
 #[reflect(Component)]
 pub struct Velocity {
-    pub linear: Vec3, // 线性速度 (漂移用)
-    pub angular: f32, // 角速度 (旋转用)
-    pub damping: f32, // 阻尼 (太空阻力，设为 0.0 就是无摩擦，0.5 就是稍微有点阻力)
+    pub linear: Vec3,  // 线性速度 (漂移用)
+    pub angular: Vec3, // 角速度 (旋转用)
+    pub damping: f32,  // 阻尼 (太空阻力，设为 0.0 就是无摩擦，0.5 就是稍微有点阻力)
 }
 
 // 3. 引擎属性

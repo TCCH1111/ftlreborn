@@ -5,13 +5,16 @@ use leafwing_input_manager::prelude::*;
 // 1. 定义你的游戏动作
 // Actionlike trait 让这个枚举变成一个能被 InputManager 识别的动作列表
 #[derive(Actionlike, PartialEq, Eq, Clone, Copy, Hash, Debug, Reflect)]
+
 pub enum PlayerAction {
-    #[actionlike(DualAxis)] // 标记移动是双轴操作 (WASD / 摇杆)
-    Move, // WASD 平移
     #[actionlike(DualAxis)]
-    Look, // 鼠标 转向
-    Fire,         // 左键
-    ToggleCursor, // ESC 解锁鼠标
+    Move, // WASD: 前后左右平移
+    #[actionlike(DualAxis)]
+    Look, // 鼠标: 转向 (Pitch/Yaw)
+    Roll, // Q/E: 滚转 (Roll) - 可选
+
+    ToggleCursor, // ESC: 切换鼠标锁定状态
+    Fire,         // 左键: 射击
 }
 // 2. 创建一个默认的键位映射方案
 pub fn default_input_map() -> InputMap<PlayerAction> {
